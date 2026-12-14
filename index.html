@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="peach">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pixel Nest Web</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="tabbar"></div>
+  <div id="app">
+    <header id="topbar" class="panel">
+      <div class="brand"><canvas id="logo"></canvas><span class="brand-txt"><b>Pixel</b>Nest</span></div>
+      <button id="backBtn" class="btn back-btn" data-tip="Back to your project dashboard (it saves automatically)"></button>
+      <nav id="menubar"></nav>
+      <input id="docName" class="field doc-name" spellcheck="false" maxlength="40" data-tip="Sprite name (used for exported files)">
+      <span id="editCrumb" class="crumb"></span>
+      <div class="spacer"></div>
+      <div id="quick"></div>
+    </header>
+    <div id="optionsbar" class="panel"></div>
+    <main id="workspace">
+      <aside id="toolbar" class="panel"></aside>
+      <section id="viewport" class="panel">
+        <canvas id="view"></canvas>
+        <div id="viewHud"></div>
+        <div id="dropHint">Drop your image here</div>
+      </section>
+      <aside id="sidebar">
+        <div id="colorPanel" class="panel"></div>
+        <div id="previewPanel" class="panel"></div>
+        <div id="layersPanel" class="panel"></div>
+      </aside>
+    </main>
+    <footer id="timeline" class="panel"></footer>
+    <div id="statusbar"></div>
+  </div>
+  <div id="dash" class="view"></div>
+  <div id="sfxView" class="view"></div>
+  <div id="musicView" class="view"></div>
+  <div id="engineView" class="view"></div>
+  <div id="modalRoot"></div>
+  <div id="toast"></div>
+  <div id="tip"></div>
+
+  <script>window.PN_WEB_EDITOR = true;</script>
+  <script src="js/webnest.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/palettes.js"></script>
+  <script src="js/doc.js"></script>
+  <script src="js/rig.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/fonts.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/gif.js"></script>
+  <script src="js/ops.js"></script>
+  <script src="js/io.js"></script>
+  <script src="js/templates.js"></script>
+  <script src="js/panels.js"></script>
+  <script src="js/dialogs.js"></script>
+  <script src="js/sfx.js"></script>
+  <script src="js/music.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/rigmode.js"></script>
+  <script src="js/studio.js"></script>
+  <script src="js/engine/lang.js"></script>
+  <script src="js/engine/model.js"></script>
+  <script src="js/engine/view.js"></script>
+  <script src="js/engine/particles.js"></script>
+  <script src="js/engine/looks.js"></script>
+  <script src="js/engine/runtime.js"></script>
+  <script src="js/engine/complete.js"></script>
+  <script src="js/engine/editor.js"></script>
+  <script src="js/engine/tables.js"></script>
+  <script src="js/shell.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/sync-ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
