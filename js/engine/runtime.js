@@ -1431,7 +1431,7 @@
     mods = {};
     for (const o of G.data.objects) {
       if (!(o.script || '').trim()) continue;
-      const r = L.compile(o.script, cx);
+      const r = L.compile(o.script, cx, o.id);
       if (!r.ok) { errors.push({ obj: o.id, name: o.name, ...r.errors[0] }); continue; }
       try { mods[o.id] = L.load(r.js); } catch (e) { errors.push({ obj: o.id, name: o.name, line: 1, col: 1, msg: 'This script could not be prepared: ' + e.message }); }
     }
@@ -1475,6 +1475,15 @@
     await loadSave(G.pid); // before any script runs, so load_data works even in a global's first value
     snapshotTables();
     $g = {};
+    $.gf = {}; // every global fn, shared by all scripts; a mistake inside one points at the script it's written in
+    for (const o of G.data.objects) {
+      const m = mods[o.id];
+      if (!m || !m.gfns) continue;
+      for (const [n, f] of Object.entries(m.gfns($, $g))) {
+        const where = { obj: o.id, name: o.name };
+        $.gf[n] = (...a) => { try { return f(...a); } catch (e) { if (e && typeof e === 'object' && !e.where) e.where = where; throw e; } };
+      }
+    }
     for (const o of G.data.objects) {
       const m = mods[o.id];
       if (!m) continue;

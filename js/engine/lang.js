@@ -270,24 +270,27 @@
       next();
       return body;
     }
+    function fnDecl(t, global) {
+      next(); // the word fn
+      const kw = global ? 'global fn' : 'fn';
+      const nm = name('a name for your command');
+      expect('(', `Write the command’s inputs in brackets, like: ${kw} ${nm.v}() { … }`);
+      const params = [];
+      while (!is(')')) { params.push(name('an input name').v); if (!is(')')) expect(',', 'Separate inputs with commas'); }
+      next();
+      return { k: 'fn', global, name: nm.v, params, body: block(`the command ${nm.v}`), line: t.line, col: nm.col };
+    }
     function top() {
       const t = peek();
       if (is('var') || is('global')) {
         next();
+        if (t.v === 'global' && is('fn')) return fnDecl(t, true); // global fn: a command every object can use
         const nm = name('a name');
         let value = null;
         if (is('=')) { next(); value = expr(); } else if (t.v === 'global') throw err(nm.line, nm.col, `Give ${nm.v} a starting value, like: global ${nm.v} = 0`);
         return { k: t.v, name: nm.v, value, line: t.line, col: nm.col };
       }
-      if (is('fn')) {
-        next();
-        const nm = name('a name for your command');
-        expect('(', `Write the command’s inputs in brackets, like: fn ${nm.v}() { … }`);
-        const params = [];
-        while (!is(')')) { params.push(name('an input name').v); if (!is(')')) expect(',', 'Separate inputs with commas'); }
-        next();
-        return { k: 'fn', name: nm.v, params, body: block(`the command ${nm.v}`), line: t.line, col: nm.col };
-      }
+      if (is('fn')) return fnDecl(t, false);
       if (is('when')) {
         next();
         const w = peek();
@@ -490,7 +493,7 @@
   /** What a script can refer to. assets (optional): the Nest Library list, so names in quotes get checked. */
   L.close = close;
   L.context = function (game, assets) {
-    const objects = {}, rooms = {}, groups = {}, globals = new Set();
+    const objects = {}, rooms = {}, groups = {}, globals = new Set(), gfns = {}; // gfns: shared commands by name → [{ params, obj, id }]
     const actions = new Set((game.inputs || []).map((a) => String(a.name).toLowerCase()));
     const effects = (game.effects || []).map((e) => e.name);
     const tables = (game.tables || []).map((t) => t.name), tableRows = {};
@@ -501,9 +504,14 @@
     for (const r of game.rooms) rooms[r.name.replace(/\s+/g, '_')] = r.id;
     for (const f of game.folders || []) { const n = f.name.replace(/\s+/g, '_'); if (!objects[n] && !rooms[n]) groups[n] = f.id; } // every folder is a group of the objects inside it
     for (const o of game.objects) {
-      try { for (const it of parse(o.script || '')) if (it.k === 'global') globals.add(it.name); } catch (e) { /* errors show when that script compiles */ }
+      try {
+        for (const it of parse(o.script || '')) {
+          if (it.k === 'global') globals.add(it.name);
+          if (it.k === 'fn' && it.global) (gfns[it.name] = gfns[it.name] || []).push({ params: it.params, obj: o.name, id: o.id });
+        }
+      } catch (e) { /* errors show when that script compiles */ }
     }
-    return { objects, rooms, groups, globals, actions, effects, tables, tableRows, lib };
+    return { objects, rooms, groups, globals, gfns, actions, effects, tables, tableRows, lib };
   };
   const KEY_HELP = 'Try a letter, a number, left, right, up, down, space, enter, shift, a controller button like pad_a, or one of your Controls (like "jump")';
   const keyOk = (k, ctx) => !!KEYNAMES[String(k).toLowerCase()] || !!(ctx.actions && ctx.actions.has(String(k).toLowerCase()));
@@ -516,26 +524,39 @@
   };
   const WHERE = { effects: 'Make one in the explorer: + then New particle effect', tables: 'Make one in the explorer: + then New data table' };
 
-  /** Compile one object's script. Returns { ok, js, errors: [{line, col, msg}], info }. */
-  L.compile = function (src, ctx) {
+  /** Compile one object's script. me (optional): that object's id, so its own global fns aren't mistaken for another object's.
+      Returns { ok, js, errors: [{line, col, msg}], info }. */
+  L.compile = function (src, ctx, me) {
     ctx = ctx || { objects: {}, rooms: {}, groups: {}, globals: new Set() };
     if (!ctx.groups) ctx = Object.assign({}, ctx, { groups: {} });
     let tree;
     try { tree = parse(src || ''); } catch (e) { if (e.pn) return { ok: false, errors: [{ line: e.line, col: e.col, msg: e.message }] }; throw e; }
-    const inst = new Set(), fns = {};
+    const inst = new Set(), fns = {}, gfns = {}; // fns: this script's own commands; gfns: every global fn in the game (params)
+    const others = (n) => (me == null ? [] : ((ctx.gfns || {})[n] || []).filter((g) => g.id !== me)); // global fns with this name in other scripts (unknown without me)
+    for (const [n, list] of Object.entries(ctx.gfns || {})) { const o = list.filter((g) => g.id !== me); if (o.length) gfns[n] = o[0].params; }
     // this script's own globals always count, even before it's saved (other scripts' come from ctx)
     ctx = Object.assign({}, ctx, { globals: new Set([...ctx.globals, ...tree.filter((t) => t.k === 'global').map((t) => t.name)]) });
     for (const it of tree) {
       if (it.k === 'var') { if (inst.has(it.name)) return fail(it, `There are two “var ${it.name}”: give one a different name`); inst.add(it.name); }
-      if (it.k === 'fn') { if (fns[it.name] || FNS[it.name]) return fail(it, FNS[it.name] ? `“${it.name}” is already a built-in command: pick another name` : `There are two commands called ${it.name}`); fns[it.name] = it; }
+      if (it.k === 'fn') {
+        if (fns[it.name] || FNS[it.name]) return fail(it, FNS[it.name] ? `“${it.name}” is already a built-in command: pick another name` : `There are two commands called ${it.name}`);
+        const o = others(it.name);
+        if (o.length) return fail(it, it.global
+          ? `${o[0].obj}’s script already has a global fn called ${it.name}. Keep one of them (every object can use it), or rename this one`
+          : `${it.name} is already a shared command (global fn in ${o[0].obj}’s script). Delete this copy and just use ${it.name}(), or give this one another name`);
+        if (ctx.globals.has(it.name) && it.global) return fail(it, `“${it.name}” is already a global value: pick another name for the command`);
+        fns[it.name] = it;
+        if (it.global) gfns[it.name] = it.params;
+      }
       if (it.k === 'var' || it.k === 'fn' || it.k === 'global') {
         if (PROPS[it.name] || ENV[it.name]) return fail(it, `“${it.name}” is already a built-in name: pick another one`);
         if (ctx.objects[it.name] || ctx.rooms[it.name] || ctx.groups[it.name]) return fail(it, `“${it.name}” is already the name of an object, room or folder: pick another one`);
       }
     }
     function fail(it, msg) { return { ok: false, errors: [{ line: it.line, col: it.col || 1, msg }] }; }
-    let scopes = [], loops = 0, tmp = 0, inTouch = false;
-    const declared = () => [...scopes.flatMap((s) => [...s]), ...inst, ...Object.keys(fns), ...Object.keys(PROPS), ...Object.keys(ENV), ...ctx.globals, ...Object.keys(ctx.objects), ...Object.keys(ctx.rooms), ...Object.keys(ctx.groups), ...Object.keys(FNS)];
+    let scopes = [], loops = 0, tmp = 0, inTouch = false, inGlobal = ''; // inGlobal: the global fn being compiled
+    const ownVar = (e) => { if (inGlobal) throw err(e.line, e.col, `${e.name} belongs to this object, so the global fn ${inGlobal} can’t use it (other objects call it too). Give it to ${inGlobal} as an input, or make it a global`); };
+    const declared = () => [...scopes.flatMap((s) => [...s]), ...inst, ...Object.keys(fns), ...Object.keys(gfns), ...Object.keys(PROPS), ...Object.keys(ENV), ...ctx.globals, ...Object.keys(ctx.objects), ...Object.keys(ctx.rooms), ...Object.keys(ctx.groups), ...Object.keys(FNS)];
     const local = (n) => scopes.some((s) => s.has(n));
     function unknown(e) {
       const guess = close(e.name, declared());
@@ -544,7 +565,7 @@
     function read(e) {
       const n = e.name;
       if (local(n)) return 'l_' + n;
-      if (inst.has(n)) return 'self.v.' + n;
+      if (inst.has(n)) { ownVar(e); return 'self.v.' + n; }
       if (PROPS[n]) return PROPS[n][0];
       if (n === 'other') { if (!inTouch) throw err(e.line, e.col, '“other” only works inside when touching { … }'); return 'other'; }
       if (ENV[n]) return ENV[n][0];
@@ -552,13 +573,13 @@
       if (ctx.objects[n]) return `$.O[${js(ctx.objects[n])}]`;
       if (ctx.rooms[n]) return `$.R[${js(ctx.rooms[n])}]`;
       if (ctx.groups[n]) return `$.Gp[${js(ctx.groups[n])}]`;
-      if (fns[n] || FNS[n]) throw err(e.line, e.col, `${n} is a command: add brackets to use it, like ${n}()`);
+      if (fns[n] || gfns[n] || FNS[n]) throw err(e.line, e.col, `${n} is a command: add brackets to use it, like ${n}()`);
       return unknown(e);
     }
     function write(e) {
       const n = e.name;
       if (local(n)) return 'l_' + n;
-      if (inst.has(n)) return 'self.v.' + n;
+      if (inst.has(n)) { ownVar(e); return 'self.v.' + n; }
       if (PROPS[n]) { if (!PROPS[n][1]) throw err(e.line, e.col, `${n} can only be read, not changed` + (n === 'sprite' ? ': use set_sprite("name")' : '')); return PROPS[n][1]; }
       if (ENV[n]) { if (!ENV[n][2]) throw err(e.line, e.col, `${n} can only be read, not changed`); return ENV[n][2]; }
       if (ctx.globals.has(n)) return '$g.' + n;
@@ -580,14 +601,16 @@
         case 'mcall': return `$.call(${ex(e.obj)}, ${js(e.name)}, [${e.args.map(ex).join(', ')}])`;
         case 'call': {
           const n = e.name;
-          if (fns[n]) {
-            const want = fns[n].params.length;
+          if (fns[n] || gfns[n]) {
+            const want = (fns[n] ? fns[n].params : gfns[n]).length;
             if (e.args.length !== want) throw err(e.line, e.col, `${n} needs ${want} value${want === 1 ? '' : 's'} in its brackets, but got ${e.args.length}`);
+            if (gfns[n]) return `$.gf[${js(n)}](${['self', ...e.args.map(ex)].join(', ')})`; // shared: runs for whichever object called it
+            if (inGlobal) throw err(e.line, e.col, `${n} only lives in this object’s script, so the global fn ${inGlobal} can’t use it. Make ${n} a global fn too`);
             return `f_${n}(${e.args.map(ex).join(', ')})`;
           }
           const f = FNS[n];
           if (!f) {
-            const guess = close(n, [...Object.keys(fns), ...Object.keys(FNS)]);
+            const guess = close(n, [...Object.keys(fns), ...Object.keys(gfns), ...Object.keys(FNS)]);
             throw err(e.line, e.col, `I don't know a command called “${n}”.` + (guess ? ` Did you mean ${guess}?` : ' Make one with fn ' + n + '() { … }'));
           }
           if (e.args.length < f[0] || e.args.length > f[1]) throw err(e.line, e.col, `${n} needs ${f[0] === f[1] ? f[0] : f[1] > 9 ? `at least ${f[0]}` : `${f[0]} to ${f[1]}`} value${f[1] === 1 ? '' : 's'}. Example: ${f[3].split(' — ')[0]}`);
@@ -671,10 +694,17 @@
       throw err(s.line, 1, 'Something here doesn’t make sense');
     }
     try {
-      const fnsJs = Object.values(fns).map((f) => {
+      const fnsJs = Object.values(fns).filter((f) => !f.global).map((f) => {
         scopes = [new Set(f.params)];
         const o = `  function f_${f.name}(${f.params.map((p) => 'l_' + p).join(', ')}) {\n${body(f.body, 2)}  }\n`;
         scopes = [];
+        return o;
+      }).join('');
+      // global fns: self is whichever object called it, so x, y, set_sprite… act on the caller
+      const gfnsJs = Object.values(fns).filter((f) => f.global).map((f) => {
+        scopes = [new Set(f.params)]; inGlobal = f.name;
+        const o = `   ${js(f.name)}: function (${['self', ...f.params.map((p) => 'l_' + p)].join(', ')}) {\n${body(f.body, 3)}   },\n`;
+        scopes = []; inGlobal = '';
         return o;
       }).join('');
       const inits = tree.filter((t) => t.k === 'var').map((t) => { scopes = [new Set()]; const o = `    $.ln = ${t.line};\n    self.v.${t.name} = ${t.value ? ex(t.value) : 'null'};\n`; scopes = []; return o; }).join('');
@@ -698,8 +728,9 @@
       const many = (list) => (list.length ? `[\n    ${list.join(',\n    ')}]` : '[]');
       const code = `{\n make(self, $, $g) {\n${fnsJs}  return {\n    init() {\n${inits}    },\n` +
         ['created', 'destroyed', 'clicked', 'frame', 'touch', 'key', 'every'].map((k) => `    ${k}: ${many(ev[k])},\n`).join('') +
-        `    fns: {${Object.keys(fns).map((n) => `${n}: f_${n}`).join(', ')}},\n  };\n },\n globals($, $g) {\n  const self = null;\n${globals} },\n}`;
-      return { ok: true, js: code, errors: [], info: { vars: [...inst], fns: Object.keys(fns), events: tree.filter((x) => x.k === 'event').map((x) => x.ev) } };
+        `    fns: {${Object.keys(fns).filter((n) => !fns[n].global).map((n) => `${n}: f_${n}`).join(', ')}},\n  };\n },\n globals($, $g) {\n  const self = null;\n${globals} },\n` +
+        ` gfns($, $g) {\n  return {\n${gfnsJs}  };\n },\n}`;
+      return { ok: true, js: code, errors: [], info: { vars: [...inst], fns: Object.keys(fns).filter((n) => !fns[n].global), gfns: Object.keys(fns).filter((n) => fns[n].global), events: tree.filter((x) => x.k === 'event').map((x) => x.ev) } };
     } catch (e) {
       if (e.pn) return { ok: false, errors: [{ line: e.line, col: e.col, msg: e.message }] };
       throw e;

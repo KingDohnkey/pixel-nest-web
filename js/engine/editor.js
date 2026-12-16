@@ -1449,7 +1449,7 @@
       cx = LG.context(G.data, DB.index[G.pid] || []);
       hl.innerHTML = highlight(ta.value, cx);
       const n = ta.value.split('\n').length;
-      const r = LG.compile(ta.value, cx);
+      const r = LG.compile(ta.value, cx, o.id);
       lastErr = r.ok ? null : r.errors[0];
       gutter.innerHTML = '';
       for (let i = 1; i <= n; i++) gutter.append(el('div', { class: lastErr && lastErr.line === i ? 'bad' : '' }, String(i)));
@@ -1641,7 +1641,8 @@
         item('for i in 1 to 10 { … }', 'Count (both ends included). for item in bag { … } goes through a list'),
         item('while hp < 100 { … }', 'Keep going while something is true (break stops, continue skips ahead)'),
         item('after 2 seconds { … }', 'Do something later'),
-        item('fn heal(amount) { hp += amount }', 'Your own command: heal(5), or other.heal(5) on another object. return gives a value back')),
+        item('fn heal(amount) { hp += amount }', 'Your own command: heal(5), or other.heal(5) on another object. return gives a value back'),
+        item('global fn make_creature(kind) { … }', 'A shared command: every object can use make_creature("Wyvern") with no copies. Inside it, x, y and set_sprite act on whichever object used it')),
       sec('This object', ...Object.entries(LG.PROPS).map(([k, v]) => item(k, v[2] + (v[1] ? '' : ' (read only)')))),
       sec('The game', ...Object.entries(LG.ENV).map(([k, v]) => item(k, v[1]))),
       ...groups.map(([title, list]) => sec(title, ...list.map((n) => item(LG.FNS[n][3].split(' — ')[0], LG.FNS[n][3].split(' — ')[1] || '')))),

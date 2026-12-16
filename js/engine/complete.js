@@ -15,11 +15,12 @@
 
   /** What a script defines: its vars (with what they start as), commands and globals. */
   function scan(src) {
-    const vars = {}, fns = {}, globals = {};
+    const vars = {}, fns = {}, globals = {}, gfns = {};
     for (const m of (src || '').matchAll(/^var\s+([A-Za-z_]\w*)\s*(?:=\s*(.*))?$/gm)) vars[m[1]] = (m[2] || '').trim();
     for (const m of (src || '').matchAll(/^\s*fn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/gm)) fns[m[1]] = m[2].split(',').map((s) => s.trim()).filter(Boolean);
-    for (const m of (src || '').matchAll(/^global\s+([A-Za-z_]\w*)\s*(?:=\s*(.*))?$/gm)) globals[m[1]] = (m[2] || '').trim();
-    return { vars, fns, globals };
+    for (const m of (src || '').matchAll(/^global\s+([A-Za-z_]\w*)\s*(?:=\s*(.*))?$/gm)) if (m[1] !== 'fn') globals[m[1]] = (m[2] || '').trim();
+    for (const m of (src || '').matchAll(/^global\s+fn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/gm)) gfns[m[1]] = m[2].split(',').map((s) => s.trim()).filter(Boolean);
+    return { vars, fns, globals, gfns };
   }
   C.scan = scan;
   const under = (name) => String(name).replace(/ /g, '_');
@@ -149,6 +150,10 @@
     addAll([...before.matchAll(/\bvar\s+([A-Za-z_]\w*)/g)].reverse().map((m) => ({ label: m[1], kind: own.vars[m[1]] != null ? 'your var' : 'value', help: own.vars[m[1]] ? `var ${m[1]} = ${own.vars[m[1]]}` : '', rank: 0 })));
     addAll([...before.matchAll(/\bfor\s+([A-Za-z_]\w*)\s+in\b/g)].map((m) => ({ label: m[1], kind: 'value', rank: 0 })));
     addAll(Object.entries(own.fns).map(([k, p]) => ({ label: k, kind: 'your command', help: `fn ${k}(${p.join(', ')})`, rank: 0, ...fnInsert(k, p.length) })));
+    const shared = {};
+    for (const o of info.objects) Object.assign(shared, scan(o.script).gfns);
+    Object.assign(shared, own.gfns);
+    addAll(Object.entries(shared).map(([k, p]) => ({ label: k, kind: 'shared command', help: `global fn ${k}(${p.join(', ')})`, rank: 0, ...fnInsert(k, p.length) })));
     const globals = {};
     for (const o of info.objects) Object.assign(globals, scan(o.script).globals);
     Object.assign(globals, own.globals);
@@ -222,11 +227,11 @@
     print: ['Shows a message in the play window while you test. Players never see it in your finished game.', 'print("hp is", hp)', 'The quickest way to check what a value is.'],
     // keywords
     var: ['Makes a value with a name. At the top of a script, each copy of the object gets its own. Inside an event, it only lasts for that moment.', 'var hp = 100', ''],
-    global: ['Makes a value the whole game shares: every script can read and change it, and it stays between rooms.', 'global score = 0', 'Use global for things like score, coins and settings.'],
+    global: ['Makes a value the whole game shares: every script can read and change it, and it stays between rooms. global fn makes a command every object can use.', 'global score = 0\nglobal fn heal_all() { … }', 'Use global for things like score, coins and settings.'],
     when: ['Starts an event: code that runs when something happens.', 'when clicked {\n  cookies += 1\n}', 'Events: when created, when clicked, when touching …, when key pressed …, when destroyed.'],
     every: ['Starts code that runs over and over: every frame (60 times a second) or every few seconds.', 'every 1 second {\n  cookies += per_second\n}', ''],
     after: ['Runs code later, once, after a wait. The rest of the script keeps going meanwhile.', 'after 5 seconds {\n  boost = 1\n}', ''],
-    fn: ['Makes your own command, with a name you choose.', 'fn heal(amount) {\n  hp += amount\n}\n…\nheal(20)', 'Other objects can call it too: Player.heal(20).'],
+    fn: ['Makes your own command, with a name you choose.', 'fn heal(amount) {\n  hp += amount\n}\n…\nheal(20)', 'Other objects can call it too: Player.heal(20). Write global fn to make one every script can use by name, with no copies.'],
     if: ['Runs code only when something is true.', 'if hp <= 0 {\n  destroy()\n}', 'Compare with == != < > <= >= and mix with and, or, not.'],
     else: ['After an if: what to do when it was not true. else if checks another thing.', 'if score > 10 { win() } else { lose() }', ''],
     while: ['Keeps running its code as long as something stays true. Make sure it becomes false, or it never stops!', 'while hp < 100 {\n  hp += 1\n}', ''],
@@ -287,6 +292,10 @@
     if (EVENT_WORDS[word] && /^\s*(when|every|after)\b/.test(line)) { const [t, w, ex] = EVENT_WORDS[word]; return out('event · ' + t, w, ex); }
     // your own names
     if (own.fns[word]) return out('your command', `A command you made in this script. It takes ${own.fns[word].length ? own.fns[word].join(', ') : 'nothing'}.`, `${word}(${own.fns[word].join(', ')})`, 'Change what it does by editing its fn block.');
+    for (const o of [{ name: info.self, script: src }, ...info.objects]) {
+      const g = scan(o.script).gfns;
+      if (g[word]) return out('shared command', `A command every object can use, made with global fn in ${o.name}’s script. It takes ${g[word].length ? g[word].join(', ') : 'nothing'}. Inside it, x, y and set_sprite act on whichever object used it.`, `${word}(${g[word].join(', ')})`, 'Change what it does in its global fn block. Every object that uses it gets the change.');
+    }
     if (own.vars[word] != null) return out('your var', `A value this object keeps (each copy has its own). It starts as ${own.vars[word] || 'nothing'}.`, `var ${word} = ${own.vars[word] || ''}`.trim());
     for (const o of [{ name: info.self, script: src }, ...info.objects]) {
       const g = scan(o.script).globals;
@@ -314,7 +323,7 @@
     if (EVENT_WORDS[word]) { const [t, w, ex] = EVENT_WORDS[word]; return out('event · ' + t, w, ex); }
     if (word === 'self') return out('value', 'This object. self.x is the same as x.', 'self.hp -= 1');
     // unknown: a typo?
-    const all = [...Object.keys(L.FNS), ...Object.keys(L.PROPS), ...Object.keys(L.ENV), ...L.KEYWORDS, ...Object.keys(own.fns), ...Object.keys(own.vars), ...info.objects.map((o) => under(o.name))];
+    const all = [...Object.keys(L.FNS), ...Object.keys(L.PROPS), ...Object.keys(L.ENV), ...L.KEYWORDS, ...Object.keys(own.fns), ...Object.keys(own.gfns), ...info.objects.flatMap((o) => Object.keys(scan(o.script).gfns)), ...Object.keys(own.vars), ...info.objects.map((o) => under(o.name))];
     const best = all.map((n) => [n, near(word.toLowerCase(), n.toLowerCase())]).filter((x) => x[1] <= (word.length > 4 ? 2 : 1)).sort((a, b) => a[1] - b[1])[0];
     return { word, kind: 'unknown', what: best ? `Pixel Nest doesn’t know “${word}”. Did you mean ${best[0]}?` : `Pixel Nest doesn’t know “${word}”. If it’s a value you want, make it first: var ${word} = 0 (or global ${word} = 0).`, example: '', tip: '', known: false, suggest: best ? best[0] : null };
   };
