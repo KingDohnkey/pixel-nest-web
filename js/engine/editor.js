@@ -1401,6 +1401,7 @@
     caretWanted = line || 1;
     renderAll();
   };
+  let beatWarned = false; // told once that Hackatime refused the key
   let acNow = null; // the completion popup of the script box that's showing
   function renderScript() {
     if (acNow) { acNow.close(); acNow = null; }
@@ -1490,13 +1491,21 @@
     ta.addEventListener('input', changed);
     // coding time for Hackatime / WakaTime (only if set up on this computer): typing, clicking, scrolling or
     // moving around in the script all count, like an editor plugin. The app sends at most one every 30 seconds.
-    let beatAt = 0;
-    const beat = () => {
+    let beatAt = 0, beatText = ta.value;
+    const beat = (ev, savedNow) => {
       const now = Date.now();
-      if (now - beatAt < 5000) return;
+      if (!savedNow && (now - beatAt < 5000 || ((ev.ctrlKey || ev.metaKey) && ev.key && ev.key.toLowerCase() === 's'))) return; // Ctrl+S reports itself
       beatAt = now;
       const p = PN.db.project(G.pid);
-      if (p && p.folder && window.nest && window.nest.heartbeat) window.nest.heartbeat({ project: p.name, folder: p.folder, file: o.name, lines: ta.value.split('\n').length }).catch(() => {});
+      if (!p || !p.folder || !window.nest || !window.nest.heartbeat) return;
+      // a moment later, when the cursor has moved to where this click or key put it
+      setTimeout(() => {
+        const v = ta.value, pos = ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd, before = v.slice(0, pos);
+        const script = o.script || '', saved = script !== beatText; // it saves by itself while you type
+        beatText = script;
+        window.nest.heartbeat({ project: p.name, folder: p.folder, file: o.name, branch: p.github && p.github.branch, line: before.split('\n').length, col: pos - before.lastIndexOf('\n'), lines: v.split('\n').length, saved, savedNow: !!savedNow })
+          .then((r) => { if (r === 'key' && !beatWarned) { beatWarned = true; toast('Hackatime didn’t accept your key, so coding time is waiting. Check the key.'); } }).catch(() => {});
+      }, 30);
     };
     for (const ev of ['input', 'keydown', 'pointerdown', 'wheel', 'focus', 'select']) ta.addEventListener(ev, beat, { passive: true });
     ta.addEventListener('input', (e) => ac.input(e));
@@ -1557,7 +1566,7 @@
         return;
       }
       if (ac.key(e)) { e.preventDefault(); return; }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); o.script = ta.value; G.flush().then(() => toast('Saved')); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); o.script = ta.value; G.flush().then(() => toast('Saved')); beat(e, true); return; }
       if (e.key === 'F5') { e.preventDefault(); o.script = ta.value; G.touch(); E.play(); return; }
       const s = ta.selectionStart, v = ta.value;
       const lineStart = v.lastIndexOf('\n', s - 1) + 1, indent = /^[ \t]*/.exec(v.slice(lineStart))[0];

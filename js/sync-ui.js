@@ -260,7 +260,7 @@
       body: el('div', { class: 'sync-dialog' },
         el('p', null, 'Typing in scripts here counts as coding time on Hackatime, like the desktop app. Paste your Hackatime API key (on hackatime.hackclub.com: Settings → API key; it’s the same key the setup script used).'),
         field('API key', inp, 'Kept in this browser only. Leave empty to turn tracking off.')),
-      buttons: [{ label: 'Cancel' }, { label: 'Save', primary: true, action: () => { const v = inp.value.trim(); if (v) localStorage.setItem('pixelnest.hackatime.key', v); else localStorage.removeItem('pixelnest.hackatime.key'); toast(v ? 'Hackatime is on' : 'Hackatime is off'); } }],
+      buttons: [{ label: 'Cancel' }, { label: 'Save', primary: true, action: () => { const v = inp.value.trim(); if (v !== (localStorage.getItem('pixelnest.hackatime.key') || '')) localStorage.removeItem('pixelnest.hackatime.waiting'); if (v) localStorage.setItem('pixelnest.hackatime.key', v); else localStorage.removeItem('pixelnest.hackatime.key'); toast(v ? 'Hackatime is on' : 'Hackatime is off'); } }],
     });
   };
 

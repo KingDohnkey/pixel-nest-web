@@ -39,21 +39,23 @@
   const touch = (p) => { for (const f of N.onWrite) try { f(p); } catch (e) { /* ignore */ } };
 
   // Hackatime / WakaTime: the browser can't read the settings file, so the key is pasted in once (stored here only)
-  let beat = { entity: '', at: 0 };
+  const WAITING = 'pixelnest.hackatime.waiting';
+  const beatOS = () => { const u = navigator.userAgent; return /CrOS/.test(u) ? 'Chrome OS' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac OS/.test(u) ? 'macOS' : /Linux/.test(u) ? 'Linux' : 'web'; };
+  // a browser isn't told the computer's name, so each browser gets its own made-up one that stays the same
+  const beatMachine = () => { let m = localStorage.getItem('pixelnest.hackatime.machine'); if (!m) { m = 'pixelnest-web-' + Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('pixelnest.hackatime.machine', m); } return m; };
+  let beats = null;
+  const heartbeats = () => (beats = beats || window.PN_createHeartbeats({
+    config: () => { const key = localStorage.getItem('pixelnest.hackatime.key'); return key ? { key, url: (localStorage.getItem('pixelnest.hackatime.url') || 'https://hackatime.hackclub.com/api/hackatime/v1').replace(/\/+$/, ''), gap: 30000 } : null; },
+    load: () => JSON.parse(localStorage.getItem(WAITING) || '[]'),
+    store: (l) => { if (l.length) localStorage.setItem(WAITING, JSON.stringify(l)); else localStorage.removeItem(WAITING); },
+    agent: `wakatime/v1.0.0 (${beatOS()}) pixelnest/${window.PN_WEB_VERSION || '0'} pixelnest-wakatime/1.1.0`, machine: beatMachine(),
+    headers: (key) => ({ 'Content-Type': 'application/json', Authorization: 'Basic ' + btoa(key) }),
+  }));
   async function heartbeat(info) {
-    const key = localStorage.getItem('pixelnest.hackatime.key');
-    if (!key || !info || !info.folder) return false;
-    const url = (localStorage.getItem('pixelnest.hackatime.url') || 'https://hackatime.hackclub.com/api/hackatime/v1').replace(/\/+$/, '');
-    const entity = `${info.folder}/scripts/${String(info.file || 'script').replace(/[<>:"/\\|?*]/g, '')}.nest`, now = Date.now();
-    if (entity === beat.entity && now - beat.at < 30000) return true;
-    beat = { entity, at: now };
-    const body = { entity, type: 'file', category: 'coding', time: now / 1000, project: String(info.project || info.folder), language: 'NestScript', is_write: false, lines: info.lines || undefined };
-    try {
-      const r = await fetch(url + '/users/current/heartbeats', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Basic ' + btoa(key) }, body: JSON.stringify(body) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return true;
-    } catch (e) { beat.at = now - 15000; return false; }
+    if (!info || !info.folder) return 'off';
+    return heartbeats().beat({ ...info, project: String(info.project || info.folder), entity: `${info.folder}/scripts/${String(info.file || 'script').replace(/[<>:"/\\|?*]/g, '')}.nest` });
   }
+  setTimeout(() => { if (localStorage.getItem(WAITING)) heartbeats().flush(); }, 4000); // left over from last time
 
   const N = (window.nest = {
     desktop: true, // same folder layout as the desktop app
